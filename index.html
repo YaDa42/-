@@ -1,0 +1,334 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THEChat</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #10131b;
+    color: white;
+    font-family: Arial, sans-serif;
+    height: 100vh;
+}
+
+.app {
+    max-width: 900px;
+    height: 100vh;
+    margin: auto;
+    background: #171d29;
+    display: flex;
+    flex-direction: column;
+}
+
+header {
+    padding: 20px;
+    background: #202a3b;
+    border-bottom: 1px solid #354052;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.logo {
+    color: #829bff;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+#status {
+    color: #72dca0;
+    font-size: 12px;
+}
+
+.profile {
+    padding: 12px;
+    background: #1c2534;
+}
+
+input {
+    background: #273346;
+    border: 1px solid #394963;
+    color: white;
+    padding: 13px;
+    border-radius: 9px;
+    outline: none;
+    width: 100%;
+}
+
+.messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.message {
+    background: #293448;
+    padding: 12px;
+    border-radius: 12px;
+    max-width: 85%;
+    overflow-wrap: anywhere;
+}
+
+.message.mine {
+    background: #405ca7;
+    align-self: flex-end;
+}
+
+.username {
+    font-size: 12px;
+    color: #a9bdff;
+    margin-bottom: 6px;
+    font-weight: bold;
+}
+
+.content {
+    white-space: pre-wrap;
+}
+
+.time {
+    text-align: right;
+    color: #bdc9dc;
+    font-size: 10px;
+    margin-top: 8px;
+}
+
+.composer {
+    display: flex;
+    padding: 15px;
+    gap: 10px;
+    background: #202a3b;
+}
+
+button {
+    border: none;
+    border-radius: 9px;
+    background: #637ff1;
+    color: white;
+    padding: 0 22px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: .5;
+}
+
+.empty {
+    text-align: center;
+    color: #8592a7;
+    margin: auto;
+}
+
+@media(max-width:600px) {
+    .message { max-width: 95%; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+<header>
+    <div class="logo">THEChat</div>
+    <div id="status">● Подключение...</div>
+</header>
+
+<div class="profile">
+    <input id="username"
+           maxlength="25"
+           placeholder="Твой никнейм">
+</div>
+
+<main class="messages" id="messages">
+    <div class="empty">Загрузка сообщений...</div>
+</main>
+
+<form class="composer" id="form">
+    <input id="message"
+           maxlength="2000"
+           placeholder="Написать сообщение..."
+           autocomplete="off"
+           required>
+    <button id="send" type="submit">➤</button>
+</form>
+
+</div>
+
+<script>
+const SUPABASE_URL =
+    "https://ftcxiartadzzlystzcon.supabase.co";
+
+const SUPABASE_KEY =
+    "sb_publishable_QbsxWWqDavdEDll0_y6HWg_Kg7fE1B4";
+
+const db = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+);
+
+const messagesElement = document.getElementById("messages");
+const usernameElement = document.getElementById("username");
+const messageElement = document.getElementById("message");
+const statusElement = document.getElementById("status");
+const sendButton = document.getElementById("send");
+
+let messages = [];
+let sending = false;
+
+usernameElement.value =
+    localStorage.getItem("thechat_name") || "";
+
+usernameElement.addEventListener("input", () => {
+    localStorage.setItem(
+        "thechat_name",
+        usernameElement.value
+    );
+    renderMessages();
+});
+
+function renderMessages() {
+    messagesElement.replaceChildren();
+
+    if (messages.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "Пока нет сообщений. Начни общение!";
+        messagesElement.appendChild(empty);
+        return;
+    }
+
+    messages.forEach(msg => {
+        const item = document.createElement("div");
+        item.className = "message";
+
+        if (msg.username === usernameElement.value.trim()) {
+            item.classList.add("mine");
+        }
+
+        const name = document.createElement("div");
+        name.className = "username";
+        name.textContent = msg.username;
+
+        const content = document.createElement("div");
+        content.className = "content";
+        content.textContent = msg.content;
+
+        const time = document.createElement("div");
+        time.className = "time";
+        time.textContent = new Date(
+            msg.created_at
+        ).toLocaleString("ru-RU");
+
+        item.append(name, content, time);
+        messagesElement.appendChild(item);
+    });
+
+    messagesElement.scrollTop =
+        messagesElement.scrollHeight;
+}
+
+async function loadMessages() {
+    const { data, error } = await db
+        .from("messages")
+        .select("*")
+        .order("created_at", { ascending: true })
+        .limit(500);
+
+    if (error) {
+        statusElement.textContent = "● Ошибка загрузки";
+        console.error(error);
+        return;
+    }
+
+    messages = data;
+    renderMessages();
+}
+
+document.getElementById("form").addEventListener(
+    "submit",
+    async event => {
+        event.preventDefault();
+
+        if (sending) return;
+
+        const username = usernameElement.value.trim();
+        const content = messageElement.value.trim();
+
+        if (!username || !content) {
+            alert("Введи никнейм и сообщение!");
+            return;
+        }
+
+        sending = true;
+        sendButton.disabled = true;
+
+        const { data, error } = await db
+            .from("messages")
+            .insert({
+                username,
+                content
+            })
+            .select()
+            .single();
+
+        if (error) {
+            alert("Ошибка отправки: " + error.message);
+            console.error(error);
+        } else {
+            messages.push(data);
+            renderMessages();
+            messageElement.value = "";
+        }
+
+        sending = false;
+        sendButton.disabled = false;
+        messageElement.focus();
+    }
+);
+
+db.channel("thechat-global")
+    .on(
+        "postgres_changes",
+        {
+            event: "INSERT",
+            schema: "public",
+            table: "messages"
+        },
+        payload => {
+            if (!messages.some(m => m.id === payload.new.id)) {
+                messages.push(payload.new);
+
+                messages.sort(
+                    (a, b) =>
+                        new Date(a.created_at) -
+                        new Date(b.created_at)
+                );
+
+                renderMessages();
+            }
+        }
+    )
+    .subscribe(state => {
+        statusElement.textContent =
+            state === "SUBSCRIBED"
+                ? "● Онлайн"
+                : "● Подключение...";
+    });
+
+loadMessages();
+</script>
+
+</body>
+</html>
